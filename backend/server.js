@@ -7,6 +7,7 @@ const connectDB = require("./config/db");
 const cultivateurRoutes = require("./routes/cultivateurRoutes");
 const parcelleRoutes = require("./routes/parcelleRoutes");
 const campagneRoutes = require("./routes/campagneRoutes");
+const recolteRoutes = require("./routes/recolteRoutes");
 
 const app = express();
 
@@ -45,6 +46,9 @@ app.use("/api/parcelles", parcelleRoutes);
 
 // Routes des campagnes
 app.use("/api/campagnes", campagneRoutes);
+
+// Routes des recoltes
+app.use("/api/recoltes", recolteRoutes);
 
 // Démarrage serveur
 const PORT = process.env.PORT || 5000;

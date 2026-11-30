@@ -44,7 +44,12 @@ function Parcelles() {
       setError("");
 
       const response = await api.get("/parcelles");
-      setParcelles(response.data);
+
+      const liste = Array.isArray(response.data)
+        ? response.data
+        : response.data?.data;
+
+      setParcelles(Array.isArray(liste) ? liste : []);
     } catch (err) {
       console.error("Erreur lors du chargement des parcelles :", err);
       setError(
@@ -60,17 +65,26 @@ function Parcelles() {
   const fetchCultivateurs = async () => {
     try {
       const response = await api.get("/cultivateurs");
-  
+
       const liste = Array.isArray(response.data)
         ? response.data
         : response.data?.data;
-  
+
       setCultivateurs(Array.isArray(liste) ? liste : []);
     } catch (err) {
-      console.error("Erreur lors du chargement des cultivateurs :", err);
+      console.error(
+        "Erreur lors du chargement des cultivateurs :",
+        err
+      );
       setCultivateurs([]);
     }
   };
+
+  // Charger les données au démarrage
+  useEffect(() => {
+    fetchParcelles();
+    fetchCultivateurs();
+  }, []);
 
   // Ouvrir le formulaire d'ajout
   const openForm = () => {
@@ -124,6 +138,11 @@ function Parcelles() {
     e.preventDefault();
     setFormError("");
 
+    if (!formData.cultivateur) {
+      setFormError("Veuillez sélectionner un cultivateur.");
+      return;
+    }
+
     if (Number(formData.superficie) <= 0) {
       setFormError("La superficie doit être supérieure à zéro.");
       return;
@@ -139,13 +158,21 @@ function Parcelles() {
 
       if (editingParcelle) {
         await api.put(`/parcelles/${editingParcelle._id}`, data);
-        alert("Parcelle modifiée avec succès !");
       } else {
         await api.post("/parcelles", data);
-        alert("Parcelle ajoutée avec succès !");
       }
 
-      closeForm();
+      setShowForm(false);
+      setEditingParcelle(null);
+      setFormData(initialFormData);
+      setFormError("");
+
+      alert(
+        editingParcelle
+          ? "Parcelle modifiée avec succès !"
+          : "Parcelle ajoutée avec succès !"
+      );
+
       await fetchParcelles();
     } catch (err) {
       console.error("Erreur lors de l'enregistrement :", err);
@@ -194,7 +221,8 @@ function Parcelles() {
         parcelle.localisation || ""
       ).toLowerCase();
 
-      const cultivateur = parcelle.cultivateur
+      const cultivateur = parcelle.cultivateur &&
+        typeof parcelle.cultivateur === "object"
         ? `${parcelle.cultivateur.nom || ""} ${
             parcelle.cultivateur.prenom || ""
           }`.toLowerCase()
@@ -311,7 +339,8 @@ function Parcelles() {
                     </td>
 
                     <td style={styles.td}>
-                      {parcelle.cultivateur
+                      {parcelle.cultivateur &&
+                      typeof parcelle.cultivateur === "object"
                         ? `${parcelle.cultivateur.nom || ""} ${
                             parcelle.cultivateur.prenom || ""
                           }`
@@ -432,7 +461,9 @@ function Parcelles() {
                     required
                     style={styles.input}
                   >
-                    <option value="">Sélectionner un cultivateur</option>
+                    <option value="">
+                      Sélectionner un cultivateur
+                    </option>
 
                     {cultivateurs
                       .filter(
@@ -450,6 +481,12 @@ function Parcelles() {
                         </option>
                       ))}
                   </select>
+
+                  {cultivateurs.length === 0 && (
+                    <small style={styles.helperText}>
+                      Aucun cultivateur chargé. Vérifiez la connexion à l'API.
+                    </small>
+                  )}
                 </div>
 
                 <div style={styles.field}>
@@ -836,6 +873,10 @@ const styles = {
     fontSize: "14px",
     resize: "vertical",
     fontFamily: "inherit",
+  },
+  helperText: {
+    color: "#b45309",
+    fontSize: "12px",
   },
   formError: {
     marginTop: "18px",
