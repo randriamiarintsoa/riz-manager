@@ -33,14 +33,10 @@ import "./App.css";
 import Cultivateurs from "./pages/Cultivateurs";
 import Parcelles from "./pages/Parcelles";
 import Campagnes from "./pages/Campagnes";
+import Recoltes from "./pages/Recoltes";
 
-// const navigation = [
-//   { label: "Tableau de bord", icon: LayoutDashboard },
-//   { label: "Cultivateurs", icon: Users },
-//   { label: "Parcelles", icon: Sprout },
-//   { label: "Récoltes", icon: Wheat },
-//   { label: "Ventes", icon: ShoppingCart },
-// ];
+
+
 const navigation = [
   { label: "Tableau de bord", icon: LayoutDashboard },
   { label: "Cultivateurs", icon: Users },
@@ -268,6 +264,8 @@ function App() {
             <Parcelles />
           ) : activePage === "Campagnes" ? (
             <Campagnes />
+          ) : activePage === "Récoltes" ? (
+            <Recoltes />   
           ) : activePage === "Tableau de bord" ? (
             <>
               {/* BIENVENUE */}
