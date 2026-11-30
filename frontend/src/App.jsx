@@ -34,7 +34,8 @@ import Cultivateurs from "./pages/Cultivateurs";
 import Parcelles from "./pages/Parcelles";
 import Campagnes from "./pages/Campagnes";
 import Recoltes from "./pages/Recoltes";
-
+import Ventes from "./pages/Ventes";
+import Travaux from "./pages/Travaux";
 
 
 const navigation = [
@@ -44,6 +45,7 @@ const navigation = [
   { label: "Campagnes", icon: CalendarDays },
   { label: "Récoltes", icon: Wheat },
   { label: "Ventes", icon: ShoppingCart },
+  { label: "Travaux agricoles", icon: Sprout },
 ];
 
 const harvestData = [
@@ -265,7 +267,11 @@ function App() {
           ) : activePage === "Campagnes" ? (
             <Campagnes />
           ) : activePage === "Récoltes" ? (
-            <Recoltes />   
+            <Recoltes /> 
+          ) : activePage === "Ventes" ? (
+            <Ventes /> 
+          ) : activePage === "Travaux agricoles" ? (
+            <Travaux /> 
           ) : activePage === "Tableau de bord" ? (
             <>
               {/* BIENVENUE */}
