@@ -3,6 +3,12 @@ const mongoose = require("mongoose");
 
 const parcelleSchema = new mongoose.Schema(
   {
+    cooperativeId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Cooperative",
+      default: null,
+      index: true,
+    },
     nom: {
       type: String,
       required: [true, "Le nom de la parcelle est obligatoire"],

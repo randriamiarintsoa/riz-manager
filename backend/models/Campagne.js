@@ -8,6 +8,12 @@ const campagneSchema = new mongoose.Schema(
       required: [true, "Le nom de la campagne est obligatoire"],
       trim: true,
     },
+    cooperativeId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Cooperative",
+      default: null,
+      index: true,
+    },
 
     annee: {
       type: Number,

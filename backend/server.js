@@ -11,6 +11,7 @@ const campagneRoutes = require("./routes/campagneRoutes");
 const recolteRoutes = require("./routes/recolteRoutes");
 const venteRoutes = require("./routes/venteRoutes");
 const travailRoutes = require("./routes/travailRoutes");
+const authRoutes = require("./routes/authRoutes");
 
 const app = express();
 
@@ -43,12 +44,14 @@ app.get("/api/health", (req, res) => {
 });
 
 // Routes
+app.use("/api/auth", authRoutes);
 app.use("/api/cultivateurs", cultivateurRoutes);
 app.use("/api/parcelles", parcelleRoutes);
 app.use("/api/campagnes", campagneRoutes);
 app.use("/api/recoltes", recolteRoutes);
 app.use("/api/ventes", venteRoutes);
 app.use("/api/travaux", travailRoutes);
+
 
 // Connexion MongoDB puis démarrage du serveur
 const PORT = process.env.PORT || 5000;

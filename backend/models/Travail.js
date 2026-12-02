@@ -40,6 +40,12 @@ const nourritureSchema = new mongoose.Schema(
 
 const travailSchema = new mongoose.Schema(
   {
+    cooperativeId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Cooperative",
+      default: null,
+      index: true,
+    },
     parcelle: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Parcelle",

@@ -2,6 +2,12 @@ const mongoose = require("mongoose");
 
 const recolteSchema = new mongoose.Schema(
   {
+    cooperativeId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Cooperative",
+      default: null,
+      index: true,
+    },
     cultivateur: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Cultivateur",
