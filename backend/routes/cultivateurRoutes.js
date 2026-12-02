@@ -1,5 +1,9 @@
+
 const express = require("express");
 const router = express.Router();
+
+const authMiddleware = require("../middlewares/authMiddleware");
+const authorizePermission = require("../middlewares/permissionMiddleware");
 
 const {
   createCultivateur,
@@ -9,19 +13,22 @@ const {
   deleteCultivateur,
 } = require("../controllers/cultivateurController");
 
-// POST : Ajouter un cultivateur
-router.post("/", createCultivateur);
+// Toutes les routes nécessitent une authentification.
+router.use(authMiddleware);
 
-// GET : Afficher tous les cultivateurs
-router.get("/", getCultivateurs);
+// Ajouter un cultivateur
+router.post("/", authorizePermission("declarer"), createCultivateur);
 
-// GET : Afficher un cultivateur par ID
-router.get("/:id", getCultivateurById);
+// Afficher tous les cultivateurs
+router.get("/", authorizePermission("consulter"), getCultivateurs);
 
-// PUT : Modifier un cultivateur
-router.put("/:id", updateCultivateur);
+// Afficher un cultivateur par ID
+router.get("/:id", authorizePermission("consulter"), getCultivateurById);
 
-// DELETE : Supprimer un cultivateur
-router.delete("/:id", deleteCultivateur);
+// Modifier un cultivateur
+router.put("/:id", authorizePermission("modifier"), updateCultivateur);
+
+// Supprimer un cultivateur
+router.delete("/:id", authorizePermission("supprimer"), deleteCultivateur);
 
 module.exports = router;

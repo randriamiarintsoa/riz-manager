@@ -1,278 +1,400 @@
 
 const Travail = require("../models/Travail");
 const Parcelle = require("../models/Parcelle");
-const {
-  calculerTravailleurs,
-} = require("../utils/calculTravailleurs");
+const Cooperative = require("../models/Cooperative");
+const { calculerTravailleurs } = require("../utils/calculTravailleurs");
 
-// Vérifier et convertir le nombre de travailleurs
+// Champs autorisés pour la création et la modification
+const CHAMPS_AUTORISES = [
+  "parcelle",
+  "periode",
+  "type",
+  "description",
+  "date",
+  "nombreTravailleurs",
+  "tarifJournalier",
+  "nourritures",
+  "fraisDeplacement",
+];
+
+// Filtrer les données reçues
+const filtrerDonnees = (donnees) => {
+  const resultat = {};
+
+  for (const champ of CHAMPS_AUTORISES) {
+    if (Object.prototype.hasOwnProperty.call(donnees, champ)) {
+      resultat[champ] = donnees[champ];
+    }
+  }
+
+  return resultat;
+};
+
+// Vérifier le nombre de travailleurs
 const verifierNombreTravailleurs = (valeur) => {
   const nombre = Number(valeur);
 
   if (!Number.isFinite(nombre) || nombre < 0) {
-    throw new Error("Le nombre de travailleurs doit être un nombre positif ou nul");
+    throw new Error("Le nombre de travailleurs doit être un nombre positif ou nul.");
   }
 
   return nombre;
 };
 
-// Vérifier si le nombre réel diffère du calcul de référence
+// Déterminer si le nombre de travailleurs a été modifié manuellement
 const travailleursModifies = (calcule, reel) => {
-  return Math.abs(calcule - reel) > 0.001;
+  return Math.abs(Number(calcule) - Number(reel)) > 0.001;
 };
 
-// Récupérer tous les travaux
+// Construire le filtre selon l'utilisateur connecté
+const getTravailFilter = async (req) => {
+  if (req.user.role === "super_admin") {
+    return {};
+  }
+
+  if (!req.user.cooperativeId) {
+    throw new Error("Aucune coopérative associée à votre compte.");
+  }
+
+  const filter = {
+    cooperativeId: req.user.cooperativeId,
+  };
+
+  // Un cultivateur ne voit que ses propres travaux
+  if (req.user.role === "cultivateur") {
+    if (!req.user.cultivateurId) {
+      throw new Error("Aucun profil cultivateur associé à votre compte.");
+    }
+
+    const parcelles = await Parcelle.find({
+      cooperativeId: req.user.cooperativeId,
+      cultivateur: req.user.cultivateurId,
+    }).select("_id");
+
+    filter.parcelle = {
+      $in: parcelles.map((parcelle) => parcelle._id),
+    };
+  }
+
+  return filter;
+};
+
+// Vérifier qu'une parcelle appartient à la coopérative autorisée
+const verifierParcelle = async (req, parcelleId) => {
+  if (!parcelleId) {
+    throw new Error("La parcelle est obligatoire.");
+  }
+
+  let parcelle;
+
+  if (req.user.role === "super_admin") {
+    parcelle = await Parcelle.findById(parcelleId);
+
+    if (!parcelle) {
+      throw new Error("Parcelle introuvable.");
+    }
+
+    const cooperative = await Cooperative.findById(
+      parcelle.cooperativeId
+    );
+
+    if (!cooperative || cooperative.statut !== "Active") {
+      throw new Error("La coopérative de cette parcelle n'est pas active.");
+    }
+  } else {
+    if (!req.user.cooperativeId) {
+      throw new Error("Aucune coopérative associée à votre compte.");
+    }
+
+    const filtreParcelle = {
+      _id: parcelleId,
+      cooperativeId: req.user.cooperativeId,
+    };
+
+    if (req.user.role === "cultivateur") {
+      if (!req.user.cultivateurId) {
+        throw new Error("Aucun profil cultivateur associé à votre compte.");
+      }
+
+      filtreParcelle.cultivateur = req.user.cultivateurId;
+    }
+
+    parcelle = await Parcelle.findOne(filtreParcelle);
+
+    if (!parcelle) {
+      throw new Error(
+        "Parcelle introuvable ou vous n'avez pas accès à cette parcelle."
+      );
+    }
+  }
+
+  return parcelle;
+};
+
+// ===============================
+// LISTER LES TRAVAUX
+// ===============================
 exports.getTravaux = async (req, res) => {
   try {
-    const travaux = await Travail.find()
-      .populate("parcelle", "nom superficie unite localisation")
+    const filter = await getTravailFilter(req);
+
+    const travaux = await Travail.find(filter)
+      .populate("parcelle")
       .sort({ date: -1 });
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       total: travaux.length,
       data: travaux,
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(403).json({
       success: false,
       message: error.message,
     });
   }
 };
 
-// Récupérer un travail par ID
+// ===============================
+// OBTENIR UN TRAVAIL PAR ID
+// ===============================
 exports.getTravailById = async (req, res) => {
   try {
-    const travail = await Travail.findById(req.params.id)
-      .populate("parcelle", "nom superficie unite localisation");
+    const filter = await getTravailFilter(req);
+
+    const travail = await Travail.findOne({
+      _id: req.params.id,
+      ...filter,
+    }).populate("parcelle");
 
     if (!travail) {
       return res.status(404).json({
         success: false,
-        message: "Travail introuvable",
+        message: "Travail introuvable ou accès non autorisé.",
       });
     }
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: travail,
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(403).json({
       success: false,
       message: error.message,
     });
   }
 };
 
-// Créer un travail
+// ===============================
+// CRÉER UN TRAVAIL
+// ===============================
 exports.createTravail = async (req, res) => {
   try {
-    const {
-      parcelle: parcelleId,
-      periode,
-      type,
-      description,
-      date,
-      tarifJournalier,
-      nourritures,
-      fraisDeplacement,
-      nombreTravailleurs: nombreSaisi,
-    } = req.body;
+    const donnees = filtrerDonnees(req.body);
 
-    const parcelle = await Parcelle.findById(parcelleId);
+    const parcelle = await verifierParcelle(
+      req,
+      donnees.parcelle
+    );
 
-    if (!parcelle) {
-      return res.status(404).json({
-        success: false,
-        message: "Parcelle introuvable",
-      });
-    }
-
-    // Calcul du nombre de référence selon la superficie et le type
     const nombreCalcule = calculerTravailleurs(
       parcelle.superficie,
       parcelle.unite,
-      type
+      donnees.type
     );
 
-    // Utiliser la valeur manuelle si elle est fournie
-    const nombreReel =
-      nombreSaisi !== undefined && nombreSaisi !== null
-        ? verifierNombreTravailleurs(nombreSaisi)
-        : nombreCalcule;
-
-    const travail = await Travail.create({
-      parcelle: parcelleId,
-      periode,
-      type,
-      description,
-      date,
-      nombreTravailleursCalcule: nombreCalcule,
-      nombreTravailleurs: nombreReel,
-      travailleursModifies: travailleursModifies(
-        nombreCalcule,
-        nombreReel
-      ),
-      tarifJournalier: tarifJournalier ?? 6000,
-      nourritures: nourritures ?? [],
-      fraisDeplacement: fraisDeplacement ?? 0,
-    });
-
-    res.status(201).json({
-      success: true,
-      message: "Travail enregistré avec succès",
-      data: travail,
-    });
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: error.message,
-    });
-  }
-};
-
-// Modifier un travail
-exports.updateTravail = async (req, res) => {
-  try {
-    const travail = await Travail.findById(req.params.id);
-
-    if (!travail) {
-      return res.status(404).json({
-        success: false,
-        message: "Travail introuvable",
-      });
-    }
-
-    const parcelleId = req.body.parcelle || travail.parcelle;
-    const type = req.body.type || travail.type;
-
-    const parcelle = await Parcelle.findById(parcelleId);
-
-    if (!parcelle) {
-      return res.status(404).json({
-        success: false,
-        message: "Parcelle introuvable",
-      });
-    }
-
-    // Recalculer le nombre de référence
-    const nombreCalcule = calculerTravailleurs(
-      parcelle.superficie,
-      parcelle.unite,
-      type
-    );
-
-    const parcelleChangee =
-      parcelleId.toString() !== travail.parcelle.toString();
-
-    const typeChange = type !== travail.type;
-
-    const calculAActualiser = parcelleChangee || typeChange;
-
-    let nombreReel;
-
-    if (
+    const nombreTravailleurs =
       Object.prototype.hasOwnProperty.call(
-        req.body,
+        donnees,
         "nombreTravailleurs"
       )
-    ) {
-      // Le responsable a saisi un nouveau nombre
-      nombreReel = verifierNombreTravailleurs(
-        req.body.nombreTravailleurs
-      );
-    } else if (calculAActualiser) {
-      // Nouvelle parcelle ou nouveau type : reprendre le calcul automatique
-      nombreReel = nombreCalcule;
-    } else {
-      // Modification ordinaire : conserver le nombre déjà enregistré
-      nombreReel = travail.nombreTravailleurs;
-    }
+        ? verifierNombreTravailleurs(donnees.nombreTravailleurs)
+        : nombreCalcule;
 
-    // Mettre à jour les informations autorisées
-    travail.parcelle = parcelleId;
-    travail.periode = req.body.periode ?? travail.periode;
-    travail.type = type;
-    travail.description = req.body.description ?? travail.description;
-    travail.date = req.body.date ?? travail.date;
-
-    travail.nombreTravailleursCalcule = nombreCalcule;
-    travail.nombreTravailleurs = nombreReel;
-    travail.travailleursModifies = travailleursModifies(
-      nombreCalcule,
-      nombreReel
-    );
-
-    travail.tarifJournalier =
-      req.body.tarifJournalier ?? travail.tarifJournalier;
-
-    travail.nourritures =
-      req.body.nourritures ?? travail.nourritures;
-
-    travail.fraisDeplacement =
-      req.body.fraisDeplacement ?? travail.fraisDeplacement;
+    const travail = new Travail({
+      cooperativeId: parcelle.cooperativeId,
+      parcelle: parcelle._id,
+      periode: donnees.periode,
+      type: donnees.type,
+      description: donnees.description || "",
+      date: donnees.date || Date.now(),
+      nombreTravailleursCalcule: nombreCalcule,
+      nombreTravailleurs,
+      travailleursModifies: travailleursModifies(
+        nombreCalcule,
+        nombreTravailleurs
+      ),
+      tarifJournalier: donnees.tarifJournalier ?? 6000,
+      nourritures: donnees.nourritures ?? [],
+      fraisDeplacement: donnees.fraisDeplacement ?? 0,
+    });
 
     await travail.save();
 
-    res.status(200).json({
+    return res.status(201).json({
       success: true,
-      message: "Travail modifié avec succès",
+      message: "Travail enregistré avec succès.",
       data: travail,
     });
   } catch (error) {
-    res.status(400).json({
+    return res.status(400).json({
       success: false,
       message: error.message,
     });
   }
 };
 
-// Supprimer un travail
-exports.deleteTravail = async (req, res) => {
+// ===============================
+// MODIFIER UN TRAVAIL
+// ===============================
+exports.updateTravail = async (req, res) => {
   try {
-    const travail = await Travail.findByIdAndDelete(req.params.id);
+    const filter = await getTravailFilter(req);
+
+    const travail = await Travail.findOne({
+      _id: req.params.id,
+      ...filter,
+    });
 
     if (!travail) {
       return res.status(404).json({
         success: false,
-        message: "Travail introuvable",
+        message: "Travail introuvable ou accès non autorisé.",
       });
     }
 
-    res.status(200).json({
+    // Ne conserver que les champs autorisés
+    const donnees = filtrerDonnees(req.body);
+
+    if (Object.keys(donnees).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Aucune donnée valide à modifier.",
+      });
+    }
+
+    // Vérifier la parcelle
+    const parcelleId = donnees.parcelle ?? travail.parcelle;
+
+    const parcelle = await verifierParcelle(
+      req,
+      parcelleId
+    );
+
+    // Déterminer le type de travail
+    const typeTravail = donnees.type ?? travail.type;
+
+    // Recalculer le nombre de travailleurs
+    const nombreCalcule = calculerTravailleurs(
+      parcelle.superficie,
+      parcelle.unite,
+      typeTravail
+    );
+
+    let nombreTravailleurs;
+
+    if (
+      Object.prototype.hasOwnProperty.call(
+        donnees,
+        "nombreTravailleurs"
+      )
+    ) {
+      nombreTravailleurs = verifierNombreTravailleurs(
+        donnees.nombreTravailleurs
+      );
+    } else if (
+      donnees.parcelle !== undefined ||
+      donnees.type !== undefined
+    ) {
+      nombreTravailleurs = nombreCalcule;
+    } else {
+      nombreTravailleurs = travail.nombreTravailleurs;
+    }
+
+    // Mettre à jour les informations
+    travail.cooperativeId = parcelle.cooperativeId;
+    travail.parcelle = parcelle._id;
+    travail.periode = donnees.periode ?? travail.periode;
+    travail.type = typeTravail;
+    travail.description =
+      donnees.description ?? travail.description;
+    travail.date = donnees.date ?? travail.date;
+
+    travail.nombreTravailleursCalcule = nombreCalcule;
+    travail.nombreTravailleurs = nombreTravailleurs;
+
+    travail.travailleursModifies = travailleursModifies(
+      nombreCalcule,
+      nombreTravailleurs
+    );
+
+    travail.tarifJournalier =
+      donnees.tarifJournalier ?? travail.tarifJournalier;
+
+    travail.nourritures =
+      donnees.nourritures ?? travail.nourritures;
+
+    travail.fraisDeplacement =
+      donnees.fraisDeplacement ?? travail.fraisDeplacement;
+
+    await travail.save();
+
+    return res.status(200).json({
       success: true,
-      message: "Travail supprimé avec succès",
+      message: "Travail modifié avec succès.",
+      data: travail,
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(400).json({
       success: false,
       message: error.message,
     });
   }
 };
 
-// Prévisualiser le nombre de travailleurs avant enregistrement
+// ===============================
+// SUPPRIMER UN TRAVAIL
+// ===============================
+exports.deleteTravail = async (req, res) => {
+  try {
+    const filter = await getTravailFilter(req);
+
+    const travail = await Travail.findOneAndDelete({
+      _id: req.params.id,
+      ...filter,
+    });
+
+    if (!travail) {
+      return res.status(404).json({
+        success: false,
+        message: "Travail introuvable ou accès non autorisé.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Travail supprimé avec succès.",
+    });
+  } catch (error) {
+    return res.status(403).json({
+      success: false,
+      message: error.message,
+    });
+  }
+};
+
+// ===============================
+// CALCULER LES TRAVAILLEURS AVANT ENREGISTREMENT
+// ===============================
 exports.calculerTravail = async (req, res) => {
   try {
     const { parcelle: parcelleId, type } = req.query;
 
-    if (!parcelleId || !type) {
-      return res.status(400).json({
-        success: false,
-        message: "La parcelle et le type de travail sont obligatoires",
-      });
-    }
-
-    const parcelle = await Parcelle.findById(parcelleId);
-
-    if (!parcelle) {
-      return res.status(404).json({
-        success: false,
-        message: "Parcelle introuvable",
-      });
-    }
+    const parcelle = await verifierParcelle(
+      req,
+      parcelleId
+    );
 
     const nombreTravailleurs = calculerTravailleurs(
       parcelle.superficie,
@@ -280,22 +402,20 @@ exports.calculerTravail = async (req, res) => {
       type
     );
 
-    const tarifJournalier = 6000;
-
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: {
         parcelle: parcelle._id,
+        type,
         superficie: parcelle.superficie,
         unite: parcelle.unite,
-        type,
         nombreTravailleurs,
-        tarifJournalier,
-        montantSalaires: nombreTravailleurs * tarifJournalier,
+        tarifJournalier: 6000,
+        montantSalaires: nombreTravailleurs * 6000,
       },
     });
   } catch (error) {
-    res.status(400).json({
+    return res.status(400).json({
       success: false,
       message: error.message,
     });

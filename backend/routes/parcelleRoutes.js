@@ -2,6 +2,9 @@
 const express = require("express");
 const router = express.Router();
 
+const authMiddleware = require("../middlewares/authMiddleware");
+const authorizePermission = require("../middlewares/permissionMiddleware");
+
 const {
   getParcelles,
   getParcelleById,
@@ -10,19 +13,22 @@ const {
   deleteParcelle,
 } = require("../controllers/parcelleController");
 
-// GET : récupérer toutes les parcelles
-router.get("/", getParcelles);
+// Toutes les routes nécessitent une authentification.
+router.use(authMiddleware);
 
-// GET : récupérer une parcelle par ID
-router.get("/:id", getParcelleById);
+// Récupérer toutes les parcelles
+router.get("/", authorizePermission("consulter"), getParcelles);
 
-// POST : ajouter une parcelle
-router.post("/", createParcelle);
+// Récupérer une parcelle par ID
+router.get("/:id", authorizePermission("consulter"), getParcelleById);
 
-// PUT : modifier une parcelle
-router.put("/:id", updateParcelle);
+// Ajouter une parcelle
+router.post("/", authorizePermission("declarer"), createParcelle);
 
-// DELETE : supprimer une parcelle
-router.delete("/:id", deleteParcelle);
+// Modifier une parcelle
+router.put("/:id", authorizePermission("modifier"), updateParcelle);
+
+// Supprimer une parcelle
+router.delete("/:id", authorizePermission("supprimer"), deleteParcelle);
 
 module.exports = router;

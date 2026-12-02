@@ -2,6 +2,9 @@
 const express = require("express");
 const router = express.Router();
 
+const authMiddleware = require("../middlewares/authMiddleware");
+const authorizePermission = require("../middlewares/permissionMiddleware");
+
 const {
   getRecoltes,
   getRecolteById,
@@ -10,19 +13,22 @@ const {
   deleteRecolte,
 } = require("../controllers/recolteController");
 
+// Toutes les routes nécessitent une authentification.
+router.use(authMiddleware);
+
 // Liste des récoltes
-router.get("/", getRecoltes);
+router.get("/", authorizePermission("consulter"), getRecoltes);
 
 // Détails d'une récolte
-router.get("/:id", getRecolteById);
+router.get("/:id", authorizePermission("consulter"), getRecolteById);
 
 // Ajouter une récolte
-router.post("/", createRecolte);
+router.post("/", authorizePermission("declarer"), createRecolte);
 
 // Modifier une récolte
-router.put("/:id", updateRecolte);
+router.put("/:id", authorizePermission("modifier"), updateRecolte);
 
 // Supprimer une récolte
-router.delete("/:id", deleteRecolte);
+router.delete("/:id", authorizePermission("supprimer"), deleteRecolte);
 
 module.exports = router;

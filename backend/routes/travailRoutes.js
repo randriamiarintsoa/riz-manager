@@ -2,6 +2,9 @@
 const express = require("express");
 const router = express.Router();
 
+const authMiddleware = require("../middlewares/authMiddleware");
+const authorizePermission = require("../middlewares/permissionMiddleware");
+
 const {
   getTravaux,
   getTravailById,
@@ -11,22 +14,25 @@ const {
   calculerTravail,
 } = require("../controllers/travailController");
 
+// Toutes les routes nécessitent une authentification.
+router.use(authMiddleware);
+
 // Récupérer tous les travaux
-router.get("/", getTravaux);
+router.get("/", authorizePermission("consulter"), getTravaux);
 
 // Prévisualiser le nombre de travailleurs
-router.get("/calculer", calculerTravail);
+router.get("/calculer", authorizePermission("consulter"), calculerTravail);
 
 // Récupérer un travail par ID
-router.get("/:id", getTravailById);
+router.get("/:id", authorizePermission("consulter"), getTravailById);
 
 // Ajouter un travail
-router.post("/", createTravail);
+router.post("/", authorizePermission("declarer"), createTravail);
 
 // Modifier un travail
-router.put("/:id", updateTravail);
+router.put("/:id", authorizePermission("modifier"), updateTravail);
 
 // Supprimer un travail
-router.delete("/:id", deleteTravail);
+router.delete("/:id", authorizePermission("supprimer"), deleteTravail);
 
 module.exports = router;
