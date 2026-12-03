@@ -7,6 +7,7 @@ const login = async (req, res) => {
   try {
     const { email, motDePasse } = req.body;
 
+    // Vérifier les champs obligatoires.
     if (!email || !motDePasse) {
       return res.status(400).json({
         success: false,
@@ -14,6 +15,28 @@ const login = async (req, res) => {
       });
     }
 
+    // Vérifier le format des données reçues.
+    if (
+      typeof email !== "string" ||
+      typeof motDePasse !== "string"
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Format des identifiants invalide.",
+      });
+    }
+
+    // Vérifier la configuration JWT.
+    if (!process.env.JWT_SECRET) {
+      console.error("JWT_SECRET est absent du fichier .env.");
+
+      return res.status(500).json({
+        success: false,
+        message: "Configuration de sécurité indisponible.",
+      });
+    }
+
+    // Rechercher l'utilisateur.
     const user = await User.findOne({
       email: email.trim().toLowerCase(),
     }).select("+motDePasse");
@@ -25,6 +48,7 @@ const login = async (req, res) => {
       });
     }
 
+    // Vérifier le statut du compte.
     if (user.statut !== "Actif") {
       return res.status(403).json({
         success: false,
@@ -32,6 +56,7 @@ const login = async (req, res) => {
       });
     }
 
+    // Vérifier le mot de passe.
     const passwordIsValid = await bcrypt.compare(
       motDePasse,
       user.motDePasse
@@ -44,6 +69,7 @@ const login = async (req, res) => {
       });
     }
 
+    // Générer le token JWT.
     const token = jwt.sign(
       {
         userId: user._id,
@@ -51,9 +77,12 @@ const login = async (req, res) => {
         cooperativeId: user.cooperativeId,
       },
       process.env.JWT_SECRET,
-      { expiresIn: "8h" }
+      {
+        expiresIn: "8h",
+      }
     );
 
+    // Retourner les informations utilisateur sans le mot de passe.
     return res.status(200).json({
       success: true,
       message: "Connexion réussie.",

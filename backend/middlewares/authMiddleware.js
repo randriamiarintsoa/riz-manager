@@ -6,6 +6,7 @@ const Cultivateur = require("../models/Cultivateur");
 
 const authMiddleware = async (req, res, next) => {
   try {
+    // Vérifier la présence du token.
     const authHeader = req.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith("Bearer ")) {
@@ -24,8 +25,20 @@ const authMiddleware = async (req, res, next) => {
       });
     }
 
+    // Vérifier la configuration JWT.
+    if (!process.env.JWT_SECRET) {
+      console.error("JWT_SECRET est absent du fichier .env.");
+
+      return res.status(500).json({
+        success: false,
+        message: "Configuration de sécurité indisponible.",
+      });
+    }
+
+    // Vérifier la signature et l'expiration du token.
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
+    // Récupérer l'utilisateur depuis la base de données.
     const user = await User.findById(decoded.userId);
 
     if (!user) {
@@ -35,6 +48,7 @@ const authMiddleware = async (req, res, next) => {
       });
     }
 
+    // Vérifier le statut du compte utilisateur.
     if (user.statut !== "Actif") {
       return res.status(403).json({
         success: false,
@@ -51,6 +65,7 @@ const authMiddleware = async (req, res, next) => {
         });
       }
 
+      // Vérifier l'existence de la coopérative.
       const cooperative = await Cooperative.findById(
         user.cooperativeId
       );
@@ -62,6 +77,7 @@ const authMiddleware = async (req, res, next) => {
         });
       }
 
+      // Bloquer les accès si la coopérative est suspendue.
       if (cooperative.statut !== "Active") {
         return res.status(403).json({
           success: false,
@@ -91,14 +107,25 @@ const authMiddleware = async (req, res, next) => {
             "Votre profil cultivateur est introuvable ou n'appartient pas à votre coopérative.",
         });
       }
+
+      // Vérifier que le profil cultivateur est actif.
+      if (cultivateur.statut !== "Actif") {
+        return res.status(403).json({
+          success: false,
+          message: "Votre profil cultivateur est inactif.",
+        });
+      }
     }
 
+    // Mettre l'utilisateur authentifié à disposition des routes.
     req.user = user;
 
-    next();
+    return next();
   } catch (error) {
-    if (error.name === "JsonWebTokenError" ||
-        error.name === "TokenExpiredError") {
+    if (
+      error.name === "JsonWebTokenError" ||
+      error.name === "TokenExpiredError"
+    ) {
       return res.status(401).json({
         success: false,
         message: "Token invalide ou expiré.",
@@ -109,7 +136,8 @@ const authMiddleware = async (req, res, next) => {
 
     return res.status(500).json({
       success: false,
-      message: "Erreur lors de la vérification de l'authentification.",
+      message:
+        "Erreur lors de la vérification de l'authentification.",
     });
   }
 };

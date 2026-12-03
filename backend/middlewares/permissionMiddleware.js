@@ -29,16 +29,48 @@ const authorizePermission = (permission) => {
         return next();
       }
 
-      // Vérifier la permission personnalisée de l'utilisateur.
-      if (!req.user.permissions?.[permission]) {
+      // Vérifier les rôles autorisés.
+      const rolesAutorises = [
+        "admin",
+        "gestionnaire",
+        "comptable",
+        "cultivateur",
+      ];
+
+      if (!rolesAutorises.includes(req.user.role)) {
+        return res.status(403).json({
+          success: false,
+          message: "Rôle non autorisé.",
+        });
+      }
+
+      // Le cultivateur possède uniquement le droit de consultation.
+      if (
+        req.user.role === "cultivateur" &&
+        permission !== "consulter"
+      ) {
+        return res.status(403).json({
+          success: false,
+          message:
+            "Les cultivateurs ne sont pas autorisés à effectuer cette opération.",
+        });
+      }
+
+      // Vérifier la permission personnalisée depuis MongoDB.
+      if (req.user.permissions?.[permission] !== true) {
         return res.status(403).json({
           success: false,
           message: "Vous n'avez pas l'autorisation nécessaire.",
         });
       }
 
-      next();
+      return next();
     } catch (error) {
+      console.error(
+        "Erreur vérification permissions :",
+        error.message
+      );
+
       return res.status(500).json({
         success: false,
         message: "Erreur lors de la vérification des permissions.",
