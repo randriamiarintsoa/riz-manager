@@ -1,4 +1,6 @@
 
+const mongoose = require("mongoose");
+
 const Recolte = require("../models/Recolte");
 const Cultivateur = require("../models/Cultivateur");
 const Parcelle = require("../models/Parcelle");
@@ -15,6 +17,14 @@ const CHAMPS_AUTORISES = [
   "qualite",
   "description",
 ];
+
+// Vérifier le format d'un identifiant MongoDB
+const estObjectIdValide = (id) => {
+  return (
+    typeof id === "string" &&
+    /^[a-fA-F0-9]{24}$/.test(id)
+  );
+};
 
 // Construire le filtre selon l'utilisateur connecté
 const getRecolteFilter = (req) => {
@@ -33,17 +43,46 @@ const getRecolteFilter = (req) => {
   return filter;
 };
 
-// Ne conserver que les champs autorisés
+// Filtrer les champs autorisés
 const filtrerDonnees = (donnees) => {
   const resultat = {};
 
   for (const champ of CHAMPS_AUTORISES) {
-    if (Object.prototype.hasOwnProperty.call(donnees, champ)) {
+    if (
+      Object.prototype.hasOwnProperty.call(donnees, champ)
+    ) {
       resultat[champ] = donnees[champ];
     }
   }
 
   return resultat;
+};
+
+// Gérer les erreurs sans exposer les détails internes
+const repondreErreur = (res, error, message) => {
+  console.error("[RecolteController]", error);
+
+  if (
+    error.name === "ValidationError" ||
+    error.name === "CastError"
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Les données fournies sont invalides.",
+    });
+  }
+
+  if (error.code === 11000) {
+    return res.status(409).json({
+      success: false,
+      message: "Cette récolte existe déjà.",
+    });
+  }
+
+  return res.status(500).json({
+    success: false,
+    message,
+  });
 };
 
 // Vérifier les associations dans la même coopérative
@@ -53,53 +92,78 @@ const verifierAssociations = async (
   campagneId,
   cooperativeId
 ) => {
-  if (!cultivateurId || !parcelleId || !campagneId || !cooperativeId) {
+  if (
+    !cultivateurId ||
+    !parcelleId ||
+    !campagneId ||
+    !cooperativeId
+  ) {
     return {
       valide: false,
-      message: "Le cultivateur, la parcelle et la campagne sont obligatoires.",
+      message:
+        "Le cultivateur, la parcelle et la campagne sont obligatoires.",
     };
   }
 
-  const [cultivateur, parcelle, campagne] = await Promise.all([
-    Cultivateur.findOne({
-      _id: cultivateurId,
-      cooperativeId,
-    }),
-    Parcelle.findOne({
-      _id: parcelleId,
-      cooperativeId,
-    }),
-    Campagne.findOne({
-      _id: campagneId,
-      cooperativeId,
-    }),
-  ]);
+  if (
+    !estObjectIdValide(String(cultivateurId)) ||
+    !estObjectIdValide(String(parcelleId)) ||
+    !estObjectIdValide(String(campagneId)) ||
+    !mongoose.Types.ObjectId.isValid(String(cooperativeId))
+  ) {
+    return {
+      valide: false,
+      message: "Un ou plusieurs identifiants sont invalides.",
+    };
+  }
+
+  const [cultivateur, parcelle, campagne] =
+    await Promise.all([
+      Cultivateur.findOne({
+        _id: cultivateurId,
+        cooperativeId,
+      }),
+      Parcelle.findOne({
+        _id: parcelleId,
+        cooperativeId,
+      }),
+      Campagne.findOne({
+        _id: campagneId,
+        cooperativeId,
+      }),
+    ]);
 
   if (!cultivateur) {
     return {
       valide: false,
-      message: "Le cultivateur n'appartient pas à cette coopérative.",
+      message:
+        "Le cultivateur n'appartient pas à cette coopérative.",
     };
   }
 
   if (!parcelle) {
     return {
       valide: false,
-      message: "La parcelle n'appartient pas à cette coopérative.",
+      message:
+        "La parcelle n'appartient pas à cette coopérative.",
     };
   }
 
   if (!campagne) {
     return {
       valide: false,
-      message: "La campagne n'appartient pas à cette coopérative.",
+      message:
+        "La campagne n'appartient pas à cette coopérative.",
     };
   }
 
-  if (String(parcelle.cultivateur) !== String(cultivateurId)) {
+  if (
+    String(parcelle.cultivateur) !== String(cultivateurId)
+  ) {
     return {
       valide: false,
-      message: "Cette parcelle n'appartient pas au cultivateur sélectionné.",
+      message:
+        "Cette parcelle n'appartient pas au cultivateur sélectionné.",
     };
   }
 
@@ -110,25 +174,38 @@ const verifierAssociations = async (
 const populateRecolte = (query) => {
   return query
     .populate("cultivateur", "nom prenom telephone")
-    .populate("parcelle", "nom superficie unite localisation")
+    .populate(
+      "parcelle",
+      "nom superficie unite localisation"
+    )
     .populate("campagne", "nom annee");
 };
 
 // Vérifier la coopérative et le profil du cultivateur
 const verifierAccesRecolte = (req, res) => {
-  if (req.user.role !== "super_admin" && !req.user.cooperativeId) {
+  if (
+    req.user.role !== "super_admin" &&
+    !req.user.cooperativeId
+  ) {
     res.status(403).json({
       success: false,
-      message: "Aucune coopérative associée à votre compte.",
+      message:
+        "Aucune coopérative associée à votre compte.",
     });
+
     return false;
   }
 
-  if (req.user.role === "cultivateur" && !req.user.cultivateurId) {
+  if (
+    req.user.role === "cultivateur" &&
+    !req.user.cultivateurId
+  ) {
     res.status(403).json({
       success: false,
-      message: "Aucun profil cultivateur associé à votre compte.",
+      message:
+        "Aucun profil cultivateur associé à votre compte.",
     });
+
     return false;
   }
 
@@ -144,17 +221,17 @@ exports.getRecoltes = async (req, res) => {
       Recolte.find(getRecolteFilter(req))
     ).sort({ dateRecolte: -1 });
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       total: recoltes.length,
       data: recoltes,
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: "Erreur lors de la récupération des récoltes.",
-      error: error.message,
-    });
+    return repondreErreur(
+      res,
+      error,
+      "Erreur lors de la récupération des récoltes."
+    );
   }
 };
 
@@ -162,6 +239,13 @@ exports.getRecoltes = async (req, res) => {
 exports.getRecolteById = async (req, res) => {
   try {
     if (!verifierAccesRecolte(req, res)) return;
+
+    if (!estObjectIdValide(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Identifiant de récolte invalide.",
+      });
+    }
 
     const recolte = await populateRecolte(
       Recolte.findOne({
@@ -177,15 +261,16 @@ exports.getRecolteById = async (req, res) => {
       });
     }
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: recolte,
     });
   } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: "Identifiant de récolte invalide.",
-    });
+    return repondreErreur(
+      res,
+      error,
+      "Erreur lors de la récupération de la récolte."
+    );
   }
 };
 
@@ -201,6 +286,13 @@ exports.createRecolte = async (req, res) => {
         return res.status(400).json({
           success: false,
           message: "Veuillez sélectionner une coopérative.",
+        });
+      }
+
+      if (!estObjectIdValide(String(cooperativeId))) {
+        return res.status(400).json({
+          success: false,
+          message: "Identifiant de coopérative invalide.",
         });
       }
 
@@ -221,7 +313,8 @@ exports.createRecolte = async (req, res) => {
       if (!cooperativeId) {
         return res.status(403).json({
           success: false,
-          message: "Aucune coopérative associée à votre compte.",
+          message:
+            "Aucune coopérative associée à votre compte.",
         });
       }
     }
@@ -232,12 +325,14 @@ exports.createRecolte = async (req, res) => {
       req.user.role === "cultivateur" &&
       (
         !req.user.cultivateurId ||
-        String(donnees.cultivateur) !== String(req.user.cultivateurId)
+        String(donnees.cultivateur) !==
+          String(req.user.cultivateurId)
       )
     ) {
       return res.status(403).json({
         success: false,
-        message: "Vous ne pouvez déclarer que vos propres récoltes.",
+        message:
+          "Vous ne pouvez déclarer que vos propres récoltes.",
       });
     }
 
@@ -264,17 +359,17 @@ exports.createRecolte = async (req, res) => {
       Recolte.findById(recolte._id)
     );
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "Récolte créée avec succès.",
       data: recolteComplete,
     });
   } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: "Erreur lors de la création de la récolte.",
-      error: error.message,
-    });
+    return repondreErreur(
+      res,
+      error,
+      "Erreur lors de la création de la récolte."
+    );
   }
 };
 
@@ -282,6 +377,13 @@ exports.createRecolte = async (req, res) => {
 exports.updateRecolte = async (req, res) => {
   try {
     if (!verifierAccesRecolte(req, res)) return;
+
+    if (!estObjectIdValide(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Identifiant de récolte invalide.",
+      });
+    }
 
     const filter = {
       _id: req.params.id,
@@ -321,7 +423,8 @@ exports.updateRecolte = async (req, res) => {
     ) {
       return res.status(403).json({
         success: false,
-        message: "Vous ne pouvez modifier que vos propres récoltes.",
+        message:
+          "Vous ne pouvez modifier que vos propres récoltes.",
       });
     }
 
@@ -361,17 +464,17 @@ exports.updateRecolte = async (req, res) => {
       });
     }
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: "Récolte modifiée avec succès.",
       data: recolte,
     });
   } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: "Erreur lors de la modification de la récolte.",
-      error: error.message,
-    });
+    return repondreErreur(
+      res,
+      error,
+      "Erreur lors de la modification de la récolte."
+    );
   }
 };
 
@@ -379,6 +482,13 @@ exports.updateRecolte = async (req, res) => {
 exports.deleteRecolte = async (req, res) => {
   try {
     if (!verifierAccesRecolte(req, res)) return;
+
+    if (!estObjectIdValide(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Identifiant de récolte invalide.",
+      });
+    }
 
     const recolte = await Recolte.findOneAndDelete({
       _id: req.params.id,
@@ -392,14 +502,15 @@ exports.deleteRecolte = async (req, res) => {
       });
     }
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: "Récolte supprimée avec succès.",
     });
   } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: "Identifiant de récolte invalide.",
-    });
+    return repondreErreur(
+      res,
+      error,
+      "Erreur lors de la suppression de la récolte."
+    );
   }
 };
