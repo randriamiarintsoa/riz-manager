@@ -16,7 +16,7 @@ const authMiddleware = async (req, res, next) => {
       });
     }
 
-    const token = authHeader.split(" ")[1];
+    const token = authHeader.slice(7).trim();
 
     if (!token) {
       return res.status(401).json({
@@ -35,10 +35,25 @@ const authMiddleware = async (req, res, next) => {
       });
     }
 
-    // Vérifier la signature et l'expiration du token.
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    // Vérifier la signature, l'algorithme et l'expiration.
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ["HS256"],
+    });
 
-    // Récupérer l'utilisateur depuis la base de données.
+    // Vérifier la structure du payload.
+    if (
+      !decoded ||
+      typeof decoded !== "object" ||
+      typeof decoded.userId !== "string" ||
+      !/^[a-fA-F0-9]{24}$/.test(decoded.userId)
+    ) {
+      return res.status(401).json({
+        success: false,
+        message: "Token invalide.",
+      });
+    }
+
+    // Récupérer l'utilisateur depuis MongoDB.
     const user = await User.findById(decoded.userId);
 
     if (!user) {
@@ -124,7 +139,8 @@ const authMiddleware = async (req, res, next) => {
   } catch (error) {
     if (
       error.name === "JsonWebTokenError" ||
-      error.name === "TokenExpiredError"
+      error.name === "TokenExpiredError" ||
+      error.name === "NotBeforeError"
     ) {
       return res.status(401).json({
         success: false,

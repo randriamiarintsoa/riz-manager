@@ -79,6 +79,7 @@ const login = async (req, res) => {
       process.env.JWT_SECRET,
       {
         expiresIn: "8h",
+	algorithm: "HS256",
       }
     );
 
