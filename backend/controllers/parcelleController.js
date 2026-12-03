@@ -13,7 +13,15 @@ const CHAMPS_AUTORISES = [
   "statut",
 ];
 
-// Filtrer les parcelles selon l'utilisateur connecté
+// Vérifier le format d'un identifiant MongoDB.
+const estObjectIdValide = (id) => {
+  return (
+    typeof id === "string" &&
+    /^[a-f\d]{24}$/i.test(id)
+  );
+};
+
+// Filtrer les parcelles selon l'utilisateur connecté.
 const getParcelleFilter = (req) => {
   if (req.user.role === "super_admin") {
     return {};
@@ -30,7 +38,7 @@ const getParcelleFilter = (req) => {
   return filter;
 };
 
-// Ne conserver que les champs autorisés
+// Ne conserver que les champs autorisés.
 const filtrerDonnees = (donnees) => {
   const resultat = {};
 
@@ -43,9 +51,12 @@ const filtrerDonnees = (donnees) => {
   return resultat;
 };
 
-// Vérifier l'appartenance du cultivateur à la coopérative
+// Vérifier l'appartenance du cultivateur à la coopérative.
 const verifierCultivateur = async (cultivateurId, cooperativeId) => {
-  if (!cultivateurId || !cooperativeId) {
+  if (
+    !estObjectIdValide(String(cultivateurId || "")) ||
+    !cooperativeId
+  ) {
     return null;
   }
 
@@ -55,25 +66,53 @@ const verifierCultivateur = async (cultivateurId, cooperativeId) => {
   });
 };
 
-// Récupérer toutes les parcelles
+// Gérer les erreurs sans exposer les détails internes.
+const repondreErreur = (res, error, message) => {
+  console.error(message, error.message);
+
+  if (
+    error.name === "ValidationError" ||
+    error.name === "CastError"
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Les données fournies sont invalides.",
+    });
+  }
+
+  return res.status(500).json({
+    success: false,
+    message,
+  });
+};
+
+// Récupérer toutes les parcelles.
 const getParcelles = async (req, res) => {
   try {
     const parcelles = await Parcelle.find(getParcelleFilter(req))
       .populate("cultivateur", "nom prenom telephone")
       .sort({ createdAt: -1 });
 
-    res.status(200).json(parcelles);
+    return res.status(200).json(parcelles);
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: "Erreur lors de la récupération des parcelles.",
-    });
+    return repondreErreur(
+      res,
+      error,
+      "Erreur lors de la récupération des parcelles."
+    );
   }
 };
 
-// Récupérer une parcelle par son ID
+// Récupérer une parcelle par son ID.
 const getParcelleById = async (req, res) => {
   try {
+    if (!estObjectIdValide(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Identifiant de parcelle invalide.",
+      });
+    }
+
     const parcelle = await Parcelle.findOne({
       _id: req.params.id,
       ...getParcelleFilter(req),
@@ -86,16 +125,17 @@ const getParcelleById = async (req, res) => {
       });
     }
 
-    res.status(200).json(parcelle);
+    return res.status(200).json(parcelle);
   } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: "Identifiant de parcelle invalide.",
-    });
+    return repondreErreur(
+      res,
+      error,
+      "Erreur lors de la récupération de la parcelle."
+    );
   }
 };
 
-// Créer une parcelle
+// Créer une parcelle.
 const createParcelle = async (req, res) => {
   try {
     let cooperativeId;
@@ -107,6 +147,13 @@ const createParcelle = async (req, res) => {
         return res.status(400).json({
           success: false,
           message: "Veuillez sélectionner une coopérative.",
+        });
+      }
+
+      if (!estObjectIdValide(cooperativeId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Identifiant de coopérative invalide.",
         });
       }
 
@@ -144,6 +191,13 @@ const createParcelle = async (req, res) => {
       });
     }
 
+    if (!estObjectIdValide(String(donnees.cultivateur || ""))) {
+      return res.status(400).json({
+        success: false,
+        message: "Identifiant du cultivateur invalide ou manquant.",
+      });
+    }
+
     const cultivateurExiste = await verifierCultivateur(
       donnees.cultivateur,
       cooperativeId
@@ -152,7 +206,8 @@ const createParcelle = async (req, res) => {
     if (!cultivateurExiste) {
       return res.status(400).json({
         success: false,
-        message: "Le cultivateur sélectionné n'appartient pas à cette coopérative.",
+        message:
+          "Le cultivateur sélectionné n'appartient pas à cette coopérative.",
       });
     }
 
@@ -164,23 +219,30 @@ const createParcelle = async (req, res) => {
     const parcelle = await Parcelle.findById(nouvelleParcelle._id)
       .populate("cultivateur", "nom prenom telephone");
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "Parcelle ajoutée avec succès.",
       data: parcelle,
     });
   } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: "Erreur lors de l'ajout de la parcelle.",
-      error: error.message,
-    });
+    return repondreErreur(
+      res,
+      error,
+      "Erreur lors de l'ajout de la parcelle."
+    );
   }
 };
 
-// Modifier une parcelle
+// Modifier une parcelle.
 const updateParcelle = async (req, res) => {
   try {
+    if (!estObjectIdValide(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Identifiant de parcelle invalide.",
+      });
+    }
+
     const filter = {
       _id: req.params.id,
       ...getParcelleFilter(req),
@@ -206,7 +268,7 @@ const updateParcelle = async (req, res) => {
 
     if (
       req.user.role === "cultivateur" &&
-      donnees.cultivateur &&
+      donnees.cultivateur !== undefined &&
       String(donnees.cultivateur) !== String(req.user.cultivateurId)
     ) {
       return res.status(403).json({
@@ -215,7 +277,14 @@ const updateParcelle = async (req, res) => {
       });
     }
 
-    if (donnees.cultivateur) {
+    if (donnees.cultivateur !== undefined) {
+      if (!estObjectIdValide(String(donnees.cultivateur || ""))) {
+        return res.status(400).json({
+          success: false,
+          message: "Identifiant du cultivateur invalide.",
+        });
+      }
+
       const cultivateurExiste = await verifierCultivateur(
         donnees.cultivateur,
         parcelleExistante.cooperativeId
@@ -224,11 +293,13 @@ const updateParcelle = async (req, res) => {
       if (!cultivateurExiste) {
         return res.status(400).json({
           success: false,
-          message: "Le cultivateur sélectionné n'appartient pas à cette coopérative.",
+          message:
+            "Le cultivateur sélectionné n'appartient pas à cette coopérative.",
         });
       }
     }
 
+    // cooperativeId n'est jamais modifiable par cette route.
     const parcelle = await Parcelle.findOneAndUpdate(
       filter,
       { $set: donnees },
@@ -238,23 +309,37 @@ const updateParcelle = async (req, res) => {
       }
     ).populate("cultivateur", "nom prenom telephone");
 
-    res.status(200).json({
+    if (!parcelle) {
+      return res.status(404).json({
+        success: false,
+        message: "Parcelle introuvable.",
+      });
+    }
+
+    return res.status(200).json({
       success: true,
       message: "Parcelle modifiée avec succès.",
       data: parcelle,
     });
   } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: "Erreur lors de la modification de la parcelle.",
-      error: error.message,
-    });
+    return repondreErreur(
+      res,
+      error,
+      "Erreur lors de la modification de la parcelle."
+    );
   }
 };
 
-// Supprimer une parcelle
+// Supprimer une parcelle.
 const deleteParcelle = async (req, res) => {
   try {
+    if (!estObjectIdValide(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Identifiant de parcelle invalide.",
+      });
+    }
+
     const parcelle = await Parcelle.findOneAndDelete({
       _id: req.params.id,
       ...getParcelleFilter(req),
@@ -267,15 +352,16 @@ const deleteParcelle = async (req, res) => {
       });
     }
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message: "Parcelle supprimée avec succès.",
     });
   } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: "Identifiant de parcelle invalide.",
-    });
+    return repondreErreur(
+      res,
+      error,
+      "Erreur lors de la suppression de la parcelle."
+    );
   }
 };
 
