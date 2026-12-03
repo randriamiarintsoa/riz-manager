@@ -18,6 +18,9 @@ const authRoutes = require("./routes/authRoutes");
 
 const app = express();
 
+// Configuration du proxy inverse Render.
+app.set("trust proxy", 1);
+
 // Vérification des variables obligatoires.
 const requiredEnvVariables = ["MONGODB_URI", "JWT_SECRET"];
 
