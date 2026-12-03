@@ -1,4 +1,3 @@
-
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
@@ -79,7 +78,7 @@ const login = async (req, res) => {
       process.env.JWT_SECRET,
       {
         expiresIn: "8h",
-	algorithm: "HS256",
+        algorithm: "HS256",
       }
     );
 
@@ -109,4 +108,36 @@ const login = async (req, res) => {
   }
 };
 
-module.exports = { login };
+// Récupérer le profil de l'utilisateur authentifié.
+const getMe = async (req, res) => {
+  try {
+    const user = req.user;
+
+    return res.status(200).json({
+      success: true,
+      user: {
+        id: user._id,
+        nom: user.nom,
+        prenom: user.prenom,
+        email: user.email,
+        role: user.role,
+        cooperativeId: user.cooperativeId,
+        cultivateurId: user.cultivateurId,
+        permissions: user.permissions,
+        statut: user.statut,
+      },
+    });
+  } catch (error) {
+    console.error("Erreur récupération profil :", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Impossible de récupérer le profil utilisateur.",
+    });
+  }
+};
+
+module.exports = {
+  login,
+  getMe,
+};

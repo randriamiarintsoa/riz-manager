@@ -17,6 +17,7 @@ import {
   MapPin,
   CalendarDays,
   Leaf,
+  LogOut,
 } from "lucide-react";
 
 import {
@@ -29,6 +30,8 @@ import {
   Tooltip,
 } from "recharts";
 
+import { useAuth } from "./contexts/AuthContext";
+import Login from "./pages/Login";
 import "./App.css";
 import Cultivateurs from "./pages/Cultivateurs";
 import Parcelles from "./pages/Parcelles";
@@ -95,8 +98,54 @@ const recentActivities = [
 ];
 
 function App() {
+  const { user, loading, isAuthenticated, logout } = useAuth();
+
   const [activePage, setActivePage] = useState("Tableau de bord");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  const fullName =
+    [user?.prenom, user?.nom].filter(Boolean).join(" ") ||
+    user?.email ||
+    "Utilisateur";
+
+  const initials =
+    fullName
+      .split(/\\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0].toUpperCase())
+      .join("") || "U";
+
+  const roleLabels = {
+    super_admin: "Super administrateur",
+    admin: "Administrateur",
+    gestionnaire: "Gestionnaire",
+    comptable: "Comptable",
+    cultivateur: "Cultivateur",
+  };
+
+  const roleLabel = roleLabels[user?.role] || user?.role || "Utilisateur";
+
+  if (loading) {
+    return (
+      <main
+        style={{
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          color: "#238653",
+          fontSize: "14px",
+          fontWeight: 600,
+        }}
+      >
+        Vérification de votre session...
+      </main>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <Login />;
+  }
 
   const stats = [
     {
@@ -201,18 +250,20 @@ function App() {
           </button>
 
           <div className="profile">
-            <div className="avatar">NR</div>
+            <div className="avatar">{initials}</div>
 
             <div className="profile-info">
-              <strong>Administrateur</strong>
-              <span>Gestionnaire</span>
+              <strong>{fullName}</strong>
+              <span>{roleLabel}</span>
             </div>
 
             <button
               className="profile-more"
-              aria-label="Options du profil"
+              onClick={logout}
+              title="Se déconnecter"
+              aria-label="Se déconnecter"
             >
-              •••
+              <LogOut size={18} />
             </button>
           </div>
         </div>
@@ -253,7 +304,7 @@ function App() {
               <span />
             </button>
 
-            <div className="topbar-avatar">NR</div>
+            <div className="topbar-avatar">{initials}</div>
           </div>
         </header>
 
@@ -277,7 +328,7 @@ function App() {
               {/* BIENVENUE */}
               <section className="welcome-section">
                 <div>
-                  <h2>Bonjour, Administrateur 👋</h2>
+                  <h2>Bonjour, {user?.prenom || fullName} 👋</h2>
                   <p>
                     Voici un aperçu de votre activité agricole aujourd'hui.
                   </p>
